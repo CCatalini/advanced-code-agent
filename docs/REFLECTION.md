@@ -67,11 +67,33 @@
   pero sí un límite real de guardar memoria a nivel de "qué pasó" en vez de "cómo se
   resolvió" — ver `docs/EVIDENCE.md`, Tarea 5.
 
+- **Bug encontrado en la corrida final (Tarea 6)**: cuando a un subagente se le corta la
+  respuesta por `max_tokens` *en medio de un `tool_use`* (le pasó al Implementer escribiendo
+  `app.py` entero), el orchestrator agrega la respuesta truncada al historial y le pide cerrar
+  con un mensaje de texto. Pero la API exige que cada `tool_use` tenga su `tool_result`
+  inmediatamente después, así que la llamada siguiente falla con **400 BadRequestError**. El
+  sistema no se cayó: el `try/except` del agente principal convirtió la excepción en el
+  resultado de `call_subagent`, y el principal volvió a delegar hasta que el Implementer aplicó
+  el cambio en el tercer intento. Costó dos llamadas de más. La corrección sería, en la rama de
+  `max_tokens`, responder a cada `tool_use` pendiente con un `tool_result` de error ("respuesta
+  truncada, no se ejecutó") antes de pedirle que cierre, o subir `max_tokens` para el
+  Implementer. Se ve marcado en rojo en la traza de Langfuse.
+- **Configuración de Langfuse**: las trazas daban `401 Unauthorized` porque el `.env` tenía la
+  URL en `LANGFUSE_BASE_URL` y la versión del SDK usada (3.7.0) solo lee `LANGFUSE_HOST`; sin
+  ella, el SDK manda los datos a la región por defecto (EU), donde el proyecto (creado en US) no
+  existe. Además, las trazas no incluyen el texto de los prompts ni de las respuestas (Input y
+  Output aparecen `undefined`): `observability.py` solo registra metadata.
+
 ## Cuándo se detectaron loops o falta de evidencia 
 
 - El detector de loops se disparó tal como estaba diseñado en la prueba dedicada
   (`scripts/run_loop_guard_test.py`): escalada de aviso suave → aviso fuerte → corte duro
   ante la misma tool call repetida.
+- En la corrida final (Tarea 6) hubo dos cambios de estrategia reales, sin intervención
+  humana: cuando `call_subagent` devolvió el error 400 del Implementer, el agente principal
+  volvió a delegar en vez de rendirse; y cuando el Reviewer avisó que no podía ejecutar
+  pytest (no tiene `run_command`), el principal corrió la suite por su cuenta. Ninguno de los
+  dos disparó el detector de loops, porque no eran repeticiones idénticas.
 - La "falta de evidencia" más real no fue del agente sobre el código, sino
   nuestra sobre la API (el corte de crédito) — que terminó siendo, sin planearlo, un
   ejemplo genuino de "reconocer cuándo no se tiene lo necesario para continuar y decirlo

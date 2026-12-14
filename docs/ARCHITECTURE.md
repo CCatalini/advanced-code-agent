@@ -39,7 +39,7 @@ en el TP de clase para pausar y esperar aprobación.
 Recibe el pedido del usuario (`conversation_mode`), crea un `TaskState` nuevo por pedido,
 corre el loop interno (`run_task`) hasta que el modelo devuelve texto final, y decide en
 cada iteración si resuelve algo con sus propias tools (`read_file`, `write_file`,
-`run_command`, `list_files`, `web_search`) o si delega en un subagente vía `call_subagent`.
+`run_command`, `list_files`, `web_search`, `rag_search`) o si delega en un subagente vía `call_subagent`.
 Al cerrar cada turno: guarda el `TaskState` a disco, actualiza la memoria persistente del
 proyecto, y resume la conversación externa si se volvió demasiado larga.
 
@@ -73,9 +73,12 @@ observations: list             # notas de loops detectados, falta de evidencia, 
 tool_call_log: list            # huella de llamadas, usada por el detector de loops
 ```
 
-**`project_memory.json`** (`agent/memory.py`, vive para siempre, en `memory/`):
-arquitectura detectada, archivos importantes, dependencias, comandos útiles, convenciones,
-decisiones tomadas, bugs investigados, resúmenes de sesiones previas. Se inyecta en el
+**`project_memory.json`** (`agent/memory.py`, vive para siempre, en `memory/`): tiene
+campos para arquitectura detectada, archivos importantes, dependencias, comandos útiles,
+convenciones, decisiones tomadas, bugs investigados y resúmenes de sesiones previas. Al
+cerrar cada tarea, `record_from_task()` completa automáticamente **decisiones** (qué archivos
+se modificaron y para qué pedido) y **resúmenes de sesión** (pedido y subagentes usados); el
+resto de los campos queda disponible pero hoy no se llena solo (ver `REFLECTION.md`). Se inyecta en el
 system prompt del agente principal como un resumen compacto (`compact_summary()`), nunca
 como el JSON completo.
 
@@ -85,3 +88,10 @@ como el JSON completo.
 comandos están prohibidos o requieren aprobación. Se validan en `execution.py`, en el único
 punto por el que pasan **todas** las tool calls (del agente principal y de los 5
 subagentes) — no hay forma de saltearse la política llamando a una tool "por otro lado".
+
+Limitación conocida: las reglas de lectura y escritura comparan la ruta **tal como llega**
+(`fnmatch`), sin normalizarla. Por eso `.env` está bloqueado pero `./.env` o
+`../coding-agent/.env` no, y `**/*.pem` no cubre un `.pem` en la raíz. Lo mismo con los
+comandos, que se comparan como texto (`rm -r -f` no coincide con `rm -rf`). La corrección es
+resolver la ruta con `os.path.realpath`, rechazar todo lo que quede fuera del workspace y
+comparar la ruta relativa resultante; para comandos, una allow list.

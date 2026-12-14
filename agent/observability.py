@@ -1,7 +1,4 @@
-"""Wrapper de observabilidad sobre Langfuse. Si no hay LANGFUSE_PUBLIC_KEY/SECRET_KEY en
-el entorno (cuenta gratuita que el grupo tiene que crear en https://cloud.langfuse.com),
-todo esto degrada a no-op salvo el log local en logs/observability.jsonl, que sirve como
-evidencia mínima incluso antes de tener la cuenta configurada."""
+"""Wrapper de observabilidad sobre Langfuse."""
 import json
 import os
 import time

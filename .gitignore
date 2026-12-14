@@ -1,6 +1,16 @@
 venv/
+.venv/
 .env
 __pycache__/
 node_modules/
 .qa-venv/
 
+
+# Configuración local de herramientas (no es parte del TP)
+.claude/
+agent/.agents/
+agent/skills-lock.json
+
+# Material de estudio personal (no se entrega)
+docs/IMPLEMENTATION_LOG.md
+docs/presentation/

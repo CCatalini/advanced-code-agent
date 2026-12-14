@@ -27,9 +27,9 @@ CALL_SUBAGENT_SCHEMA = {
 
 
 def call_subagent(role, task_description, state, modes):
-    """Corre un loop de messages.create independiente para el subagente `role`, con su
-    propio system prompt y su propio subconjunto de tools. Guarda el resultado en `state`
-    y devuelve un resumen (no el historial completo) para el agente principal."""
+    """Corre un loop de un subagente  con su propio system prompt y su propio subconjunto de tools.
+    Guarda el resultado en `state` y devuelve un resumen
+    (no el historial completo) para el agente principal."""
     if role not in SUBAGENT_REGISTRY:
         return f"Error: subagent '{role}' does not exist. Valid roles: {list(SUBAGENT_REGISTRY.keys())}"
 

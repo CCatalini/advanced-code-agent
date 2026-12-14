@@ -47,9 +47,11 @@ frases.
 
 `agent/rag/retrieve.py`, función `retrieve(query, k=4)`: embebe la query con el mismo
 modelo, calcula similitud coseno contra toda la matriz (`embeddings @ query_embedding`),
-devuelve el top-k con `(texto, fuente, score)`. `RELEVANCE_THRESHOLD = 0.35`
-(`has_relevant_evidence`) es el umbral que usa el Researcher para decidir si cae a
-`web_search` en vez de confiar en el RAG.
+devuelve el top-k con `(texto, fuente, score)`. La decisión de caer a `web_search`
+la toma el Researcher según su prompt, mirando el score de cada resultado (que `rag_search`
+incluye en el texto). En `retrieve.py` quedó definido un umbral (`RELEVANCE_THRESHOLD = 0.35`,
+función `has_relevant_evidence`) que hoy no se usa: conectarlo en `rag_search` haría el
+fallback determinista.
 
 ## Verificación
 

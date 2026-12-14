@@ -1,0 +1,295 @@
+diff --git a/app.py b/app.py
+index 897469a..9f54c0f 100644
+--- a/app.py
++++ b/app.py
+@@ -1,5 +1,6 @@
+ from flask import Flask, render_template, request, redirect
+ from flask_sqlalchemy import SQLAlchemy
++from sqlalchemy import inspect
+ from datetime import datetime
+ import matplotlib
+ 
+@@ -18,12 +19,85 @@ class Todo(db.Model):
+     content = db.Column(db.String(200), nullable=False)
+     completed = db.Column(db.Boolean, default=False)
+     date_created = db.Column(db.DateTime, default=datetime.utcnow())
++    priority = db.Column(db.Integer, nullable=False, default=0)
++    due_date = db.Column(db.DateTime, nullable=True)
++
++
++def run_migrations():
++    """Lightweight, idempotent in-code migration helper.
++
++    Inspects the existing `todo` table and adds any missing columns using
++    raw SQL. Safe to run multiple times and safe on a freshly created
++    database (columns will already exist via db.create_all(), so this is
++    a no-op in that case).
++    """
++    inspector = inspect(db.engine)
++    if 'todo' not in inspector.get_table_names():
++        # Table doesn't exist yet (e.g. create_all() hasn't run) - nothing to migrate.
++        return
++
++    existing_columns = {col['name'] for col in inspector.get_columns('todo')}
++
++    if 'priority' not in existing_columns:
++        with db.engine.begin() as conn:
++            conn.execute(db.text(
++                'ALTER TABLE todo ADD COLUMN priority INTEGER NOT NULL DEFAULT 0'
++            ))
++
++    if 'due_date' not in existing_columns:
++        with db.engine.begin() as conn:
++            conn.execute(db.text(
++                'ALTER TABLE todo ADD COLUMN due_date DATETIME'
++            ))
++
++
++# NOTE: `run_migrations()` is intentionally NOT invoked automatically here.
++# Importing this module (e.g. from a test suite that overrides
++# SQLALCHEMY_DATABASE_URI to point at a different/in-memory database) must
++# be side-effect-free: it should not eagerly bind db.engine to the
++# hardcoded production 'sqlite:///database.db' URI and run ALTER TABLE
++# statements against it just because app.py was imported. Callers that
++# need migrations applied to the real database must invoke it explicitly,
++# e.g. via `init_db.py` (`with app.app_context(): db.create_all();
++# run_migrations()`) or from an app factory / manual setup step.
++
++
++def _parse_priority(value, default=0):
++    if value is None or str(value).strip() == '':
++        return default
++    try:
++        return int(value)
++    except (TypeError, ValueError):
++        return default
++
++
++def _parse_due_date(value):
++    if value is None or str(value).strip() == '':
++        return None
++    try:
++        return datetime.fromisoformat(value)
++    except (TypeError, ValueError):
++        return None
++
++
++def _parse_completed_filter(value):
++    if value is None:
++        return None
++    value = value.strip().lower()
++    if value in ('true', '1'):
++        return True
++    if value in ('false', '0'):
++        return False
++    return None
++
+ 
+ @app.route('/',methods=['POST', 'GET'])
+ def index():
+     if request.method == 'POST':
+         task_content = request.form['content']
+-        new_task = Todo(content=task_content)
++        priority = _parse_priority(request.form.get('priority'), default=0)
++        due_date = _parse_due_date(request.form.get('due_date'))
++        new_task = Todo(content=task_content, priority=priority, due_date=due_date)
+         try:
+             db.session.add(new_task)
+             db.session.commit()
+@@ -31,7 +105,37 @@ def index():
+         except:
+             return 'There was an issue adding your task'
+     else:
+-        tasks = Todo.query.order_by(Todo.date_created).all()
++        query = Todo.query
++
++        priority_filter = request.args.get('priority')
++        if priority_filter is not None and priority_filter.strip() != '':
++            try:
++                priority_value = int(priority_filter)
++                query = query.filter(Todo.priority == priority_value)
++            except (TypeError, ValueError):
++                pass
++
++        completed_filter = _parse_completed_filter(request.args.get('completed'))
++        if completed_filter is not None:
++            query = query.filter(Todo.completed == completed_filter)
++
++        sort_columns = {
++            'priority': Todo.priority,
++            'due_date': Todo.due_date,
++            'date_created': Todo.date_created,
++        }
++        sort_by = request.args.get('sort_by')
++        sort_column = sort_columns.get(sort_by, Todo.date_created)
++
++        order = request.args.get('order', 'asc')
++        if order is not None:
++            order = order.strip().lower()
++        if order == 'desc':
++            sort_column = sort_column.desc()
++        else:
++            sort_column = sort_column.asc()
++
++        tasks = query.order_by(sort_column).all()
+         return render_template('index.html', tasks=tasks)
+ 
+ @app.route('/delete/<int:id>')
+@@ -48,7 +152,28 @@ def delete(id):
+ def update(id):
+     task = Todo.query.get_or_404(id)
+     if request.method == 'POST':
+-        task.content = request.form['content']
++        if 'content' in request.form:
++            task.content = request.form['content']
++
++        if 'completed' in request.form:
++            # Supports both a plain single value ("true"/"false"/"1"/"0")
++            # and the hidden-input + checkbox pattern used in update.html
++            # (where the checked checkbox's value should take precedence
++            # over the hidden fallback value).
++            completed_values = request.form.getlist('completed')
++            completed_raw = completed_values[-1] if completed_values else None
++            task.completed = str(completed_raw).lower() in ('true', '1', 'on')
++
++        if 'priority' in request.form and request.form.get('priority', '').strip() != '':
++            task.priority = _parse_priority(request.form.get('priority'), default=task.priority)
++
++        if 'due_date' in request.form:
++            due_date_raw = request.form.get('due_date', '')
++            if due_date_raw.strip() != '':
++                parsed = _parse_due_date(due_date_raw)
++                if parsed is not None:
++                    task.due_date = parsed
++
+         try:
+             db.session.commit()
+             return redirect('/')
+@@ -84,4 +209,4 @@ def generate_simple_line_chart():
+     plt.close()
+ 
+ if __name__ == '__main__':
+-    app.run(debug=True, port=5001)
+\ No newline at end of file
++    app.run(debug=True, port=5001)
+diff --git a/init_db.py b/init_db.py
+index 68e6f6e..637dee2 100644
+--- a/init_db.py
++++ b/init_db.py
+@@ -1,7 +1,8 @@
+ """Crea el archivo SQLite y las tablas según los modelos de app.py."""
+-from app import app, db
++from app import app, db, run_migrations
+ 
+ with app.app_context():
+     db.create_all()
++    run_migrations()
+ 
+ print("Listo: tablas creadas (revisá instance/database.db).")
+diff --git a/requirements.txt b/requirements.txt
+index edee23d..eb3afd8 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -4,3 +4,4 @@ flask-sqlalchemy
+ pandas
+ numpy
+ matplotlib
++pytest
+diff --git a/templates/index.html b/templates/index.html
+index 002792a..b129626 100644
+--- a/templates/index.html
++++ b/templates/index.html
+@@ -7,6 +7,34 @@
+ {% block body %}
+ <h1>Task Master</h1>
+ <div class="content">
++
++    <form action="/" method="GET">
++        <label for="priority">Priority:</label>
++        <input type="number" name="priority" id="priority" value="{{ request.args.get('priority', '') }}">
++
++        <label for="completed">Completed:</label>
++        <select name="completed" id="completed">
++            <option value="" {% if not request.args.get('completed') %}selected{% endif %}>any</option>
++            <option value="true" {% if request.args.get('completed', '').lower() == 'true' %}selected{% endif %}>true</option>
++            <option value="false" {% if request.args.get('completed', '').lower() == 'false' %}selected{% endif %}>false</option>
++        </select>
++
++        <label for="sort_by">Sort by:</label>
++        <select name="sort_by" id="sort_by">
++            <option value="date_created" {% if request.args.get('sort_by', 'date_created') == 'date_created' %}selected{% endif %}>date_created</option>
++            <option value="priority" {% if request.args.get('sort_by') == 'priority' %}selected{% endif %}>priority</option>
++            <option value="due_date" {% if request.args.get('sort_by') == 'due_date' %}selected{% endif %}>due_date</option>
++        </select>
++
++        <label for="order">Order:</label>
++        <select name="order" id="order">
++            <option value="asc" {% if request.args.get('order', 'asc') == 'asc' %}selected{% endif %}>asc</option>
++            <option value="desc" {% if request.args.get('order') == 'desc' %}selected{% endif %}>desc</option>
++        </select>
++
++        <input type="submit" value="Filter / Sort">
++    </form>
++
+     {% if tasks|length == 0 %}
+     <h4>There are no tasks. Create one below!</h4>
+     {% else %}
+@@ -14,12 +42,18 @@
+         <tr>
+             <th>Task</th>
+             <th>Added</th>
++            <th>Priority</th>
++            <th>Due date</th>
++            <th>Completed</th>
+             <th>Actions</th>
+         </tr>
+         {% for task in tasks %}
+         <tr>
+             <td>{{ task.content }}</td>
+             <td>{{ task.date_created.date() }}</td>
++            <td>{{ task.priority }}</td>
++            <td>{{ task.due_date if task.due_date else '-' }}</td>
++            <td>{{ 'Yes' if task.completed else 'No' }}</td>
+             <td>
+                 <a href="/delete/{{ task.id }}">Delete</a>
+                 <a href="/update/{{ task.id }}">Update</a>
+@@ -30,7 +64,9 @@
+     {% endif %}
+     <form action="/" method="POST">
+         <input type="text" name="content" id="content">
++        <input type="number" name="priority" id="priority_add" placeholder="priority">
++        <input type="datetime-local" name="due_date" id="due_date_add">
+         <input type="submit" value="Add Task">
+     </form>
+ </div>
+-{% endblock %}
+\ No newline at end of file
++{% endblock %}
+diff --git a/templates/update.html b/templates/update.html
+index 8249751..dee38eb 100644
+--- a/templates/update.html
++++ b/templates/update.html
+@@ -7,7 +7,20 @@
+ {% block body %}
+     <h1>Update Task</h1>
+     <form action="/update/{{ task.id }}" method="POST">
+-        <input type="text" name="content" id="content" value="{{ task.content }}">
++        <label for="content">Content:</label>
++        <input type="text" name="content" id="content" value="{{ task.content }}"><br>
++
++        <label for="priority">Priority:</label>
++        <input type="number" name="priority" id="priority" value="{{ task.priority }}"><br>
++
++        <label for="due_date">Due date:</label>
++        <input type="datetime-local" name="due_date" id="due_date"
++               value="{{ task.due_date.strftime('%Y-%m-%dT%H:%M') if task.due_date else '' }}"><br>
++
++        <label for="completed">Completed:</label>
++        <input type="hidden" name="completed" value="false">
++        <input type="checkbox" name="completed" id="completed" value="true" {% if task.completed %}checked{% endif %}><br>
++
+         <input type="submit" value="Update">
+     </form>
+-{% endblock %}
+\ No newline at end of file
++{% endblock %}

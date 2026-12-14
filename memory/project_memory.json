@@ -5,7 +5,8 @@
   "useful_commands": [],
   "conventions": [],
   "decisions": [
-    "2026-07-19T04:28:46.237501+00:00: modified app.py, init_db.py, templates/index.html, templates/update.html, requirements.txt to address 'Add 'priority' (integer, default 0) and 'due_date' (optional datetime) fields to the Todo model in this Flask app, plus a way to filter and sort the task list by priority and completion status via query parameters on the index route.'"
+    "2026-07-19T04:28:46.237501+00:00: modified app.py, init_db.py, templates/index.html, templates/update.html, requirements.txt to address 'Add 'priority' (integer, default 0) and 'due_date' (optional datetime) fields to the Todo model in this Flask app, plus a way to filter and sort the task list by priority and completion status via query parameters on the index route.'",
+    "2026-12-14T03:07:34.515460+00:00: modified app.py, templates/index.html, tests/test_search.py to address 'Add a text search to the task list: the index route should accept an optional \"q\" query parameter that filters tasks whose content contains that text (case-insensitive), combinable with the existing priority/completed filters and sorting. Add pytest tests for it and make sure the existing 18 tests still pass. Use the Explorer, Researcher, Implementer, Tester and Reviewer subagents, in that order.'"
   ],
   "investigated_bugs": [],
   "session_summaries": [
@@ -16,6 +17,18 @@
     {
       "date": "2026-07-19T04:28:46.237869+00:00",
       "summary": "Request: Add 'priority' (integer, default 0) and 'due_date' (optional datetime) fields to the Todo model in this Flask app, plus a way to filter and sort the task list by priority and completion status via query parameters on the index route.. Subagents used: Explorer, Researcher, Implementer, Tester, Reviewer."
+    },
+    {
+      "date": "2026-12-14T02:47:55.892795+00:00",
+      "summary": "Request: List the routes defined in app.py and explain what each one does. Delegate the exploration to the Explorer subagent.. Subagents used: none."
+    },
+    {
+      "date": "2026-12-14T02:50:39.217824+00:00",
+      "summary": "Request: List the routes defined in app.py and explain what each one does. Delegate the exploration to the Explorer subagent.. Subagents used: Explorer."
+    },
+    {
+      "date": "2026-12-14T03:14:18.159602+00:00",
+      "summary": "Request: Add a text search to the task list: the index route should accept an optional \"q\" query parameter that filters tasks whose content contains that text (case-insensitive), combinable with the existing priority/completed filters and sorting. Add pytest tests for it and make sure the existing 18 tests still pass. Use the Explorer, Researcher, Implementer, Tester and Reviewer subagents, in that order.. Subagents used: Explorer, Researcher, Implementer, Tester, Reviewer."
     }
   ]
 }

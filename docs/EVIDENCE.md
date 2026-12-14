@@ -4,6 +4,14 @@ Transcripciones completas (JSON) en
 [`logs/runs/advanced-coding-agent/`](../logs/runs/advanced-coding-agent/). Este documento
 resume las corridas reales y qué se observa en cada una.
 
+| Prueba que pide la consigna | Dónde está |
+| --- | --- |
+| Tarea que use RAG y muestre las fuentes | Tareas 2 y 6 |
+| Tarea que use la memoria del proyecto | Tarea 5 |
+| Tarea en la que el agente cambie de estrategia, se detenga o pida ayuda | Tarea 3 (determinística) y Tarea 6 (en una corrida real) |
+| Ejecución registrada en la herramienta de observabilidad | Tarea 6 y sección Observabilidad |
+| Caso de uso completo | Tarea 4 (prioridad y vencimiento) y Tarea 6 (búsqueda de texto) |
+
 > **Nota sobre alcance**: la corrida completa del caso de uso (`scripts/run_feature_task.py`)
 > se cortó dos veces por falta de crédito de la cuenta de Anthropic. En el segundo intento
 > (ver Tarea 4), Explorer, Researcher, Implementer y Tester ya habían terminado su trabajo
@@ -200,7 +208,7 @@ en vez de ignorarse, y que el agente no inventa certeza que no tiene cuando la m
 parcial (justo el comportamiento de "reconocer cuándo no hay evidencia suficiente" que pide
 la consigna). Después de esta corrida se actualizó manualmente la entrada de memoria para
 reflejar el estado final real (los 5 subagentes, archivos modificados, veredicto del
-Reviewer), documentado en `IMPLEMENTATION_LOG.md`.
+Reviewer), usando las mismas funciones de `memory.py`, no editando el JSON a mano.
 
 **Segunda corrida, con la memoria ya corregida** (una vez arreglado Langfuse): el agente
 volvió a responder solo desde memoria, pero esta vez con un matiz distinto al anterior —
@@ -216,3 +224,90 @@ rellenar el vacío con una suposición razonable que no siempre coincide con lo 
 se hizo.
 
 ---
+
+## Tarea 6 — Corrida completa con trazabilidad: búsqueda de texto en flask-class (14/12/2026)
+
+**Cómo se ejecutó**: modo interactivo (`python -u main_agent.py 2>&1 | tee ...`), con plan
+mode activado, sobre una rama nueva de flask-class (`demo-trazabilidad`) para no tocar el
+resultado del caso de uso original. Langfuse configurado (región US).
+
+**Pedido**: *"Add a text search to the task list: the index route should accept an optional
+"q" query parameter that filters tasks whose content contains that text (case-insensitive),
+combinable with the existing priority/completed filters and sorting. Add pytest tests for it
+and make sure the existing 18 tests still pass. Use the Explorer, Researcher, Implementer,
+Tester and Reviewer subagents, in that order."*
+
+**Números de la corrida** (log local `logs/observability.jsonl` y traza de Langfuse):
+
+| Métrica | Valor |
+| --- | --- |
+| Duración total | 6 min 43 s |
+| Llamadas al LLM | 42 (principal 12, Implementer 7, Explorer 6, Tester 6, Reviewer 6, Researcher 4, resumen de contexto 1) |
+| Tokens | ~360k de entrada + ~44k de salida (Langfuse: 403k) |
+| Costo estimado | USD 1,74 |
+| Fuentes registradas en el TaskState | 3 RAG, 3 web, 37 lecturas del repo |
+| Archivos modificados | `app.py`, `templates/index.html`, `tests/test_search.py` (nuevo) |
+| Resultado | **34/34 tests en verde** (18 previos + 16 nuevos), verificado de forma independiente |
+
+**Evidencia**:
+- Salida completa de la terminal: [`evidence/demo_trazabilidad.txt`](evidence/demo_trazabilidad.txt)
+  (lo que tipea el usuario, como el pedido y la `y` de aprobación, no aparece porque `tee` solo
+  guarda la salida; el pedido completo está en el TaskState).
+- TaskState: `logs/runs/advanced-coding-agent/2026-12-14T03-07-34.515460+00-00.json`
+  (resultado de cada uno de los 5 subagentes, fuentes y archivos modificados).
+- Traza exportada de Langfuse: [`evidence/trace-fe319654a080c342c8884760bef8b4a7.json`](evidence/trace-fe319654a080c342c8884760bef8b4a7.json)
+- Captura de la traza: ver la sección de Observabilidad, más abajo.
+
+**Qué se observa**:
+1. **Plan mode**: el agente propuso un plan de 5 pasos (uno por subagente) y no usó ninguna
+   tool hasta que se aprobó.
+2. **RAG primero, web como fallback**: el Researcher hizo 3 `rag_search` y, como el corpus no
+   cubre el detalle de `ilike` en SQLite ni el escape de comodines, cayó a `web_search` 3 veces.
+   Su respuesta etiqueta cada dato con `[RAG: ...]`, `[WEB: url]` o `[INFERENCE]`.
+3. **Un error real y la recuperación**: al Implementer se le cortó dos veces la respuesta por
+   `max_tokens` mientras escribía `app.py` entero. En ese caso el orchestrator le pide cerrar,
+   pero la respuesta truncada tenía un `tool_use` sin su `tool_result`, y la API respondió
+   **400 (BadRequestError)**. La excepción llegó al agente principal como resultado de
+   `call_subagent`, y el principal **cambió de estrategia**: volvió a delegar en el Implementer,
+   que en el tercer intento aplicó el cambio. El error queda marcado en rojo en Langfuse
+   (span `subagent:Implementer`, *Error*). Ver `REFLECTION.md`.
+4. **Límite de permisos respetado**: el Reviewer no tiene `run_command`, así que aprobó el código
+   pero aclaró que no podía ejecutar pytest. El principal corrió la suite por su cuenta y confirmó
+   34/34.
+5. **Manejo de contexto**: al terminar el turno se disparó el resumen del historial
+   (`[CONTEXT] Summarized 20 older messages to keep the context small`).
+
+---
+
+## Observabilidad — trazas en Langfuse
+
+Traza de la Tarea 6 en Langfuse: el pedido (`user_task`) con las llamadas del agente principal
+y los spans de cada subagente anidados adentro. Arriba se ven la duración total (6 min 43 s),
+el costo (USD 1,737) y los tokens (403k); a la derecha, el detalle del span
+`subagent:Implementer` que terminó en error 400.
+
+**Vista general de la traza** (árbol a la izquierda; a la derecha, el *Log View* con cada
+observación, su profundidad L0–L3, el momento en que arrancó y su duración: se ve cómo el
+Explorer alterna llamadas al modelo con `tool:list_files` / `tool:read_file`):
+
+![Vista general de la traza de la Tarea 6](evidence/langfuse_trace_overview.jpg)
+
+**El Researcher expandido y el detalle de una generation**: a la izquierda, la secuencia
+`tool:rag_search` → `rag_retrieve` (el span del RAG con fuentes y scores), después
+`tool:web_search` como fallback y de nuevo `rag_search`; arriba a la derecha, la generation
+`subagent:Researcher.messages_create` con su duración (1,94 s), costo (USD 0,006), tokens (1k) y
+modelo (`claude-sonnet-5`):
+
+![Researcher con rag_search, rag_retrieve y web_search](evidence/langfuse_researcher_rag_web.jpg)
+
+**Detalle del error en el Implementer** (span marcado en rojo, con el `BadRequestError 400`):
+
+![Span del Implementer con error 400](evidence/langfuse_trace_demo_trazabilidad.jpg)
+
+Qué se observa: cada pedido es una traza; los subagentes y las tools son spans anidados; cada
+llamada al LLM es una *generation* con modelo, tokens, costo estimado y latencia; los errores
+quedan marcados en el span donde ocurrieron.
+
+**Limitación visible en la captura**: los campos *Input* y *Output* aparecen como `undefined`,
+porque `observability.py` no envía el texto de los prompts ni de las respuestas, solo metadata
+(modelo, tokens, costo, latencia, inputs de las tools, fuentes del RAG).

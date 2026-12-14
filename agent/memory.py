@@ -51,7 +51,7 @@ def compact_summary(memory, max_items=5):
 
 
 def record_from_task(memory, task_state):
-    """muestra en el cierre de la sesión lo que se aprendió en esta tarea puntual."""
+    """Muestra en el cierre de la sesión lo que se aprendió en esta tarea puntual."""
     if task_state.files_modified:
         memory["decisions"].append(
             f"{task_state.started_at}: modified {', '.join(task_state.files_modified)} "
