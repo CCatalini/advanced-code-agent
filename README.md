@@ -19,8 +19,12 @@ Requiere Python 3.9+.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install anthropic python-dotenv tavily-python pyyaml numpy sentence-transformers pytest langfuse
+pip install -r requirements.txt
 ```
+
+`requirements.txt` fija las versiones con las que se probó el sistema. En particular,
+`langfuse` está fijado en la 3.7.0: el wrapper de `agent/observability.py` usa la API de la
+versión 3 del SDK (`start_as_current_span` / `start_as_current_generation`).
 
 ## Configuración
 
@@ -34,10 +38,21 @@ pip install anthropic python-dotenv tavily-python pyyaml numpy sentence-transfor
    LANGFUSE_SECRET_KEY=sk-lf-...
    LANGFUSE_HOST=https://us.cloud.langfuse.com   # la región donde está el proyecto
    ```
-2. Cloná el proyecto sobre el que va a trabajar el agente (el "caso de uso") en cualquier
-   carpeta, y apuntá `workspace:` en [`agent.config.yaml`](agent.config.yaml) a esa carpeta
-   (relativo a la raíz de este repo). Por default apunta a `../flask-class`.
-3. (Solo una vez, o cuando cambie `rag_corpus/`) generá el índice del RAG:
+2. Cloná el proyecto sobre el que va a trabajar el agente (el "caso de uso") y apuntá
+   `workspace:` en [`agent.config.yaml`](agent.config.yaml) a esa carpeta (relativo a la raíz
+   de este repo). Por default apunta a `../flask-class`, es decir, una carpeta hermana:
+   ```bash
+   cd ..
+   git clone https://github.com/sencina/flask-class.git
+   cd flask-class
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt pytest
+   ```
+   El proyecto necesita su propio venv con `pytest` instalado: el Tester corre los tests
+   ahí adentro, y `pip install` requiere aprobación manual según `agent.config.yaml`.
+3. El índice del RAG ya viene generado en `agent/rag/store/`. Solo hay que regenerarlo si
+   cambia `rag_corpus/`:
    ```bash
    cd agent
    python rag/ingest.py
@@ -75,7 +90,7 @@ python -u main_agent.py 2>&1 | tee ../docs/evidence/demo_trazabilidad.txt
 ## Tests locales (no usan la API de Anthropic)
 
 `agent/tests/` tiene 43 tests de `pytest` sobre `policy.py`, `state.py`, `memory.py`,
-`context.py`, `execution.py` y `rag/retrieve.py` — ninguno llama a `messages.create` (el
+`context.py`, `execution.py`, `tools.py` y `rag/retrieve.py` — ninguno llama a `messages.create` (el
 retrieval del RAG corre 100% local con `sentence-transformers`, y las llamadas al modelo
 en `context.py` se reemplazan por un stub). Se pueden correr todas las veces que haga
 falta sin gastar crédito:

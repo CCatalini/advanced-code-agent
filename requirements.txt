@@ -1,0 +1,9 @@
+# Versiones con las que se desarrolló y probó el agente (Python 3.9)
+anthropic==0.116.0
+python-dotenv==1.2.1
+pyyaml==6.0.3
+numpy==2.0.2
+sentence-transformers==5.1.2
+tavily-python
+langfuse==3.7.0
+pytest==8.4.2
